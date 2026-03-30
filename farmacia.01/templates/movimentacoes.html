@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Movimentações - Farmácia</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        .lote-info {
+            background: #f8fafc;
+            padding: 10px 15px;
+            border-radius: 10px;
+            margin-top: 10px;
+            font-size: 13px;
+            color: #475569;
+        }
+        .lote-info i {
+            margin-right: 5px;
+            color: #2c7da0;
+        }
+        .loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #2c7da0;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard">
+        <!-- Sidebar -->
+        <div class="sidebar">
+            <div class="sidebar-header">
+                <h2>Farmácia</h2>
+                <p>Bem-vindo, {{ nome }}</p>
+            </div>
+            
+            <div class="sidebar-menu">
+                <a href="{{ url_for('dashboard') }}" class="menu-item">
+                    <i class="fas fa-home"></i> Dashboard
+                </a>
+                <a href="{{ url_for('medicamentos') }}" class="menu-item">
+                    <i class="fas fa-pills"></i> Medicamentos
+                </a>
+                <a href="{{ url_for('cadastrar') }}" class="menu-item">
+                    <i class="fas fa-plus-circle"></i> Cadastrar
+                </a>
+                <a href="{{ url_for('movimentacoes') }}" class="menu-item active">
+                    <i class="fas fa-exchange-alt"></i> Movimentações
+                </a>
+                <a href="{{ url_for('relatorios') }}" class="menu-item">
+                    <i class="fas fa-chart-bar"></i> Relatórios IA
+                </a>
+            </div>
+        </div>
+        
+        <!-- Main Content -->
+        <div class="main-content">
+            <div class="top-bar">
+                <div class="page-title">
+                    <h1>Movimentações</h1>
+                </div>
+                <div class="user-info">
+                    <span class="user-name">
+                        <i class="fas fa-user-circle"></i> {{ nome }}
+                    </span>
+                    <a href="{{ url_for('logout') }}" class="btn-logout">
+                        <i class="fas fa-sign-out-alt"></i> Sair
+                    </a>
+                </div>
+            </div>
+            
+            <!-- Filtros e busca -->
+            <div style="display: flex; gap: 15px; margin-bottom: 25px; flex-wrap: wrap;">
+                <div style="flex: 2; min-width: 300px; position: relative;">
+                    <i class="fas fa-search" style="position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: #a0aec0;"></i>
+                    <input type="text" 
+                           id="busca-movimentacoes"
+                           class="search-input" 
+                           style="padding-left: 45px;"
+                           placeholder="Buscar por medicamento, lote ou responsável..."
+                           onkeyup="filtrarMovimentacoes()">
+                </div>
+                
+                <div style="flex: 1; min-width: 200px;">
+                    <select id="filtro-tipo" class="search-input" style="padding: 15px;" onchange="filtrarMovimentacoes()">
+                        <option value="">Todas as movimentações</option>
+                        <option value="entrada">📥 Entradas</option>
+                        <option value="saida">📤 Saídas</option>
+                    </select>
+                </div>
+                
+                <div style="flex: 1; min-width: 200px;">
+                    <select id="filtro-periodo" class="search-input" style="padding: 15px;" onchange="filtrarMovimentacoes()">
+                        <option value="7">Últimos 7 dias</option>
+                        <option value="15">Últimos 15 dias</option>
+                        <option value="30" selected>Últimos 30 dias</option>
+                        <option value="90">Últimos 90 dias</option>
+                    </select>
+                </div>
+                
+                <button class="btn-primary" style="padding: 15px 25px;" onclick="mostrarModalMovimentacao()">
+                    <i class="fas fa-plus"></i> Nova Movimentação
+                </button>
+            </div>
+            
+            <!-- Cards de resumo -->
+            <div class="cards-grid" style="margin-bottom: 25px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+                <div class="card primary" style="padding: 20px;">
+                    <div style="display: flex; align-items: center; gap: 15px;">
+                        <div style="background: rgba(44, 125, 160, 0.1); width: 50px; height: 50px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--primary-color); font-size: 24px;">
+                            <i class="fas fa-exchange-alt"></i>
+                        </div>
+                        <div>
+                            <h3 style="font-size: 24px; margin: 0;" id="total-movimentacoes">{{ movimentacoes|length }}</h3>
+                            <p style="margin: 0; color: #6c757d; font-size: 13px;">Total de movimentações</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="card success" style="padding: 20px;">
+                    <div style="display: flex; align-items: center; gap: 15px;">
+                        <div style="background: rgba(42, 157, 143, 0.1); width: 50px; height: 50px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--success-color); font-size: 24px;">
+                            <i class="fas fa-arrow-down"></i>
+                        </div>
+                        <div>
+                            <h3 style="font-size: 24px; margin: 0;" id="total-entradas">
+                                {% set entradas = 0 %}
+                                {% for mov in movimentacoes %}
+                                    {% if mov[2] == 'entrada' %}
+                                        {% set entradas = entradas + 1 %}
+                                    {% endif %}
+                                {% endfor %}
+                                {{ entradas }}
+                            </h3>
+                            <p style="margin: 0; color: #6c757d; font-size: 13px;">Entradas</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="card warning" style="padding: 20px;">
+                    <div style="display: flex; align-items: center; gap: 15px;">
+                        <div style="background: rgba(233, 196, 106, 0.1); width: 50px; height: 50px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--warning-color); font-size: 24px;">
+                            <i class="fas fa-arrow-up"></i>
+                        </div>
+                        <div>
+                            <h3 style="font-size: 24px; margin: 0;" id="total-saidas">
+                                {% set saidas = 0 %}
+                                {% for mov in movimentacoes %}
+                                    {% if mov[2] == 'saida' %}
+                                        {% set saidas = saidas + 1 %}
+                                    {% endif %}
+                                {% endfor %}
+                                {{ saidas }}
+                            </h3>
+                            <p style="margin: 0; color: #6c757d; font-size: 13px;">Saídas</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="card" style="padding: 20px; background: linear-gradient(135deg, #667eea, #764ba2);">
+                    <div style="display: flex; align-items: center; gap: 15px;">
+                        <div style="background: rgba(255,255,255,0.2); width: 50px; height: 50px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: white; font-size: 24px;">
+                            <i class="fas fa-boxes"></i>
+                        </div>
+                        <div>
+                            <h3 style="font-size: 24px; margin: 0; color: white;" id="total-itens">
+                                {% set total = 0 %}
+                                {% for mov in movimentacoes %}
+                                    {% set total = total + mov[3] %}
+                                {% endfor %}
+                                {{ total }}
+                            </h3>
+                            <p style="margin: 0; color: rgba(255,255,255,0.8); font-size: 13px;">Itens movimentados</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Tabela de movimentações -->
+            <div class="table-container">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                    <h2 style="color: #1e293b; font-size: 18px; display: flex; align-items: center; gap: 10px;">
+                        <i class="fas fa-history" style="color: var(--primary-color);"></i>
+                        Histórico de Movimentações
+                    </h2>
+                    <div>
+                        <button class="btn-icon" onclick="exportarExcel()" title="Exportar para Excel">
+                            <i class="fas fa-file-excel"></i>
+                        </button>
+                        <button class="btn-icon" onclick="exportarPDF()" title="Exportar para PDF">
+                            <i class="fas fa-file-pdf"></i>
+                        </button>
+                        <button class="btn-icon" onclick="window.print()" title="Imprimir">
+                            <i class="fas fa-print"></i>
+                        </button>
+                    </div>
+                </div>
+                
+                <table class="table" id="movimentacoes-table">
+                    <thead>
+                        <tr>
+                            <th>Medicamento</th>
+                            <th>Lote</th>
+                            <th>Tipo</th>
+                            <th>Quantidade</th>
+                            <th>Data/Hora</th>
+                            <th>Responsável</th>
+                            <th>Observação</th>
+                        </thead>
+                    <tbody id="tabela-movimentacoes">
+                        {% for mov in movimentacoes %}
+                        <tr data-tipo="{{ mov[2] }}" data-medicamento="{{ mov[0] }}" data-responsavel="{{ mov[5] }}">
+                            <td>
+                                <strong>{{ mov[0] }}</strong>
+                            </td>
+                            <td>
+                                <span class="quantidade-badge" style="background: #e9ecef;">
+                                    <i class="fas fa-cube"></i> {{ mov[1] }}
+                                </span>
+                            </td>
+                            <td>
+                                {% if mov[2] == 'entrada' %}
+                                <span class="status-badge normal" style="background: rgba(42, 157, 143, 0.1); color: #2a9d8f;">
+                                    <i class="fas fa-arrow-down"></i> Entrada
+                                </span>
+                                {% else %}
+                                <span class="status-badge warning" style="background: rgba(233, 196, 106, 0.1); color: #e9c46a;">
+                                    <i class="fas fa-arrow-up"></i> Saída
+                                </span>
+                                {% endif %}
+                            </td>
+                            <td><span class="quantidade-badge">{{ mov[3] }} unid.</span></td>
+                            <td>
+                                <i class="far fa-calendar-alt" style="margin-right: 5px; color: #94a3b8;"></i>
+                                {{ mov[4] }}
+                            </td>
+                            <td>
+                                <i class="far fa-user" style="margin-right: 5px; color: #94a3b8;"></i>
+                                {{ mov[5] }}
+                            </td>
+                            <td>
+                                {% if mov[6] %}
+                                <span title="{{ mov[6] }}" style="cursor: help;">
+                                    <i class="far fa-comment-dots" style="color: #94a3b8;"></i>
+                                    {{ mov[6]|truncate(30) }}
+                                </span>
+                                {% else %}
+                                <span style="color: #cbd5e0;">---</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                
+                <!-- Paginação -->
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 20px; padding-top: 20px; border-top: 1px solid #e2e8f0;">
+                    <div class="result-count" style="margin-top: 0;" id="resultado-contador">
+                        <i class="fas fa-list"></i>
+                        Mostrando <strong id="mostrando-count">{{ movimentacoes|length }}</strong> movimentações
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modal para Nova Movimentação -->
+    <div id="modal-movimentacao" class="modal" style="display: none;">
+        <div class="modal-content" style="max-width: 600px;">
+            <button class="modal-close" onclick="fecharModalMovimentacao()">
+                <i class="fas fa-times"></i>
+            </button>
+            <h2><i class="fas fa-exchange-alt"></i> Registrar Movimentação</h2>
+            
+            <form id="form-movimentacao" onsubmit="event.preventDefault(); registrarMovimentacao();">
+                <div class="form-group">
+                    <label><i class="fas fa-pills"></i> Medicamento:</label>
+                    <select name="medicamento_id" id="medicamento-select" required onchange="carregarLotes()">
+                        <option value="">Selecione um medicamento...</option>
+                        {% for med in medicamentos %}
+                        <option value="{{ med[0] }}">{{ med[1] }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label><i class="fas fa-cubes"></i> Lote:</label>
+                    <select name="lote_id" id="lote-select" required>
+                        <option value="">Primeiro selecione um medicamento</option>
+                    </select>
+                    <div id="lote-info" class="lote-info" style="display: none;"></div>
+                </div>
+                
+                <div class="form-group">
+                    <label><i class="fas fa-tag"></i> Tipo de Movimentação:</label>
+                    <select name="tipo" id="tipo-select" required onchange="validarQuantidade()">
+                        <option value="entrada">📥 Entrada</option>
+                        <option value="saida">📤 Saída</option>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label><i class="fas fa-sort-numeric-up"></i> Quantidade:</label>
+                    <input type="number" name="quantidade" id="quantidade-input" required min="1" placeholder="Digite a quantidade" onchange="validarQuantidade()">
+                    <small id="quantidade-aviso" style="color: #e76f51; display: none;"></small>
+                </div>
+                
+                <div class="form-group">
+                    <label><i class="fas fa-comment"></i> Observação:</label>
+                    <textarea name="observacao" rows="3" placeholder="Observação (opcional)"></textarea>
+                </div>
+                
+                <div style="display: flex; gap: 10px; margin-top: 20px;">
+                    <button type="submit" class="btn-primary" id="btn-registrar">
+                        <i class="fas fa-save"></i> Registrar
+                    </button>
+                    <button type="button" class="btn-primary" style="background: linear-gradient(135deg, #94a3b8, #64748b);" onclick="fecharModalMovimentacao()">
+                        <i class="fas fa-times"></i> Cancelar
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <script>
+        let lotesCache = {};
+        
+        function mostrarModalMovimentacao() {
+            document.getElementById('modal-movimentacao').style.display = 'block';
+            document.getElementById('medicamento-select').value = '';
+            document.getElementById('lote-select').innerHTML = '<option value="">Primeiro selecione um medicamento</option>';
+            document.getElementById('lote-info').style.display = 'none';
+            document.getElementById('quantidade-input').value = '';
+            document.getElementById('quantidade-aviso').style.display = 'none';
+        }
+        
+        function fecharModalMovimentacao() {
+            document.getElementById('modal-movimentacao').style.display = 'none';
+        }
+        
+        async function carregarLotes() {
+            const medicamentoId = document.getElementById('medicamento-select').value;
+            const loteSelect = document.getElementById('lote-select');
+            const loteInfo = document.getElementById('lote-info');
+            
+            if (!medicamentoId) {
+                loteSelect.innerHTML = '<option value="">Primeiro selecione um medicamento</option>';
+                loteInfo.style.display = 'none';
+                return;
+            }
+            
+            loteSelect.innerHTML = '<option value="">Carregando lotes...</option>';
+            
+            try {
+                const response = await fetch(`/api/medicamento_lotes/${medicamentoId}`);
+                const lotes = await response.json();
+                
+                if (lotes.length === 0) {
+                    loteSelect.innerHTML = '<option value="">Nenhum lote disponível</option>';
+                    loteInfo.style.display = 'none';
+                } else {
+                    loteSelect.innerHTML = '<option value="">Selecione um lote...</option>';
+                    lotes.forEach(lote => {
+                        const status = new Date(lote.validade) < new Date() ? '⚠️ VENCIDO' : '✅ Válido';
+                        loteSelect.innerHTML += `<option value="${lote.id}" data-quantidade="${lote.quantidade}" data-validade="${lote.validade}">
+                            ${lote.lote} - Estoque: ${lote.quantidade} unid. - Validade: ${lote.validade} ${status}
+                        </option>`;
+                    });
+                }
+                loteInfo.style.display = 'none';
+            } catch (error) {
+                console.error('Erro ao carregar lotes:', error);
+                loteSelect.innerHTML = '<option value="">Erro ao carregar lotes</option>';
+            }
+        }
+        
+        function validarQuantidade() {
+            const tipo = document.getElementById('tipo-select').value;
+            const loteSelect = document.getElementById('lote-select');
+            const quantidade = parseInt(document.getElementById('quantidade-input').value) || 0;
+            const aviso = document.getElementById('quantidade-aviso');
+            
+            if (tipo === 'saida' && loteSelect.selectedIndex > 0) {
+                const option = loteSelect.options[loteSelect.selectedIndex];
+                const quantidadeDisponivel = parseInt(option.getAttribute('data-quantidade')) || 0;
+                
+                if (quantidade > quantidadeDisponivel) {
+                    aviso.innerHTML = `⚠️ Quantidade insuficiente! Disponível: ${quantidadeDisponivel} unidades.`;
+                    aviso.style.display = 'block';
+                    document.getElementById('btn-registrar').disabled = true;
+                } else {
+                    aviso.style.display = 'none';
+                    document.getElementById('btn-registrar').disabled = false;
+                }
+            } else {
+                aviso.style.display = 'none';
+                document.getElementById('btn-registrar').disabled = false;
+            }
+        }
+        
+        document.getElementById('lote-select').addEventListener('change', function() {
+            const loteInfo = document.getElementById('lote-info');
+            if (this.selectedIndex > 0) {
+                const option = this.options[this.selectedIndex];
+                const quantidade = option.getAttribute('data-quantidade');
+                const validade = option.getAttribute('data-validade');
+                loteInfo.innerHTML = `<i class="fas fa-info-circle"></i> Estoque atual: ${quantidade} unidades | Validade: ${validade}`;
+                loteInfo.style.display = 'block';
+                validarQuantidade();
+            } else {
+                loteInfo.style.display = 'none';
+            }
+        });
+        
+        document.getElementById('quantidade-input').addEventListener('input', validarQuantidade);
+        
+        async function registrarMovimentacao() {
+            const form = document.getElementById('form-movimentacao');
+            const loteId = document.getElementById('lote-select').value;
+            const tipo = document.getElementById('tipo-select').value;
+            const quantidade = document.getElementById('quantidade-input').value;
+            
+            if (!loteId) {
+                alert('Selecione um lote!');
+                return;
+            }
+            
+            const formData = new FormData();
+            formData.append('lote_id', loteId);
+            formData.append('tipo', tipo);
+            formData.append('quantidade', quantidade);
+            formData.append('observacao', document.querySelector('textarea[name="observacao"]').value);
+            
+            const btn = document.getElementById('btn-registrar');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Registrando...';
+            btn.disabled = true;
+            
+            try {
+                const response = await fetch('/movimentacoes', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await response.json();
+                
+                if (data.sucesso) {
+                    alert('Movimentação registrada com sucesso!');
+                    location.reload();
+                } else {
+                    alert('Erro: ' + data.erro);
+                }
+            } catch (error) {
+                alert('Erro ao registrar movimentação: ' + error.message);
+            } finally {
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }
+        }
+        
+        function filtrarMovimentacoes() {
+            const busca = document.getElementById('busca-movimentacoes').value.toLowerCase();
+            const tipoFiltro = document.getElementById('filtro-tipo').value;
+            const periodoDias = parseInt(document.getElementById('filtro-periodo').value);
+            const linhas = document.querySelectorAll('#tabela-movimentacoes tr');
+            let visiveis = 0;
+            
+            const dataLimite = new Date();
+            dataLimite.setDate(dataLimite.getDate() - periodoDias);
+            
+            linhas.forEach(linha => {
+                const medicamento = linha.getAttribute('data-medicamento')?.toLowerCase() || '';
+                const responsavel = linha.getAttribute('data-responsavel')?.toLowerCase() || '';
+                const tipo = linha.getAttribute('data-tipo') || '';
+                const dataTexto = linha.cells[4]?.innerText || '';
+                
+                let dataMov = new Date(dataTexto.split(' ')[0]);
+                let dentroPeriodo = periodoDias === 0 || dataMov >= dataLimite;
+                
+                const matchBusca = medicamento.includes(busca) || responsavel.includes(busca);
+                const matchTipo = !tipoFiltro || tipo === tipoFiltro;
+                
+                if (matchBusca && matchTipo && dentroPeriodo) {
+                    linha.style.display = '';
+                    visiveis++;
+                } else {
+                    linha.style.display = 'none';
+                }
+            });
+            
+            document.getElementById('mostrando-count').innerText = visiveis;
+        }
+        
+        function exportarExcel() {
+            alert('Função de exportar Excel será implementada em breve');
+        }
+        
+        function exportarPDF() {
+            alert('Função de exportar PDF será implementada em breve');
+        }
+        
+        document.getElementById('busca-movimentacoes').addEventListener('keyup', filtrarMovimentacoes);
+        document.getElementById('filtro-tipo').addEventListener('change', filtrarMovimentacoes);
+        document.getElementById('filtro-periodo').addEventListener('change', filtrarMovimentacoes);
+    </script>
+</body>
+</html>
